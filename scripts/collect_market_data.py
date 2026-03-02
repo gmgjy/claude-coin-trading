@@ -12,6 +12,8 @@ Upbit 시장 데이터 수집 스크립트
 출력: JSON (stdout)
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os

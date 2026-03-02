@@ -17,13 +17,64 @@ Upbit 매매 실행 스크립트
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import uuid
+from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode
 
 import jwt
 import requests
+
+KST = timezone(timedelta(hours=9))
+TELEGRAM_API = "https://api.telegram.org/bot{token}"
+
+
+def escape_md(text: str) -> str:
+    return re.sub(r"([_*\[\]()~`>#+\-=|{}.!\\])", r"\\\1", text)
+
+
+def notify_trade(result: dict):
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    user_id = os.environ.get("TELEGRAM_USER_ID")
+    if not bot_token or not user_id:
+        return
+
+    side_label = "매수" if result["side"] == "bid" else "매도"
+    dry = " (DRY RUN)" if result.get("dry_run") else ""
+    ts = datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S KST")
+
+    if result["success"]:
+        resp = result.get("response", {})
+        uuid_str = resp.get("uuid", "-")
+        state = resp.get("state", "-")
+        fee = resp.get("reserved_fee", "-")
+        lines = [
+            f"마켓: {result['market']}",
+            f"주문 유형: 시장가 {side_label}{dry}",
+            f"주문 금액: {int(float(result['amount'])):,} KRW",
+            f"주문 UUID: {uuid_str}",
+            f"수수료 예약: {fee} KRW",
+            f"상태: {state}",
+        ]
+        title = f"{result['market']} 시장가 {side_label} 실행{dry}"
+        body = "\n".join(lines)
+        emoji = "💰"
+    else:
+        title = f"{result['market']} {side_label} 실패"
+        body = result.get("error", "알 수 없는 오류")
+        emoji = "🚨"
+
+    text = f"{emoji} *{escape_md(title)}*\n\n{escape_md(body)}\n\n_{escape_md(ts)}_"
+    try:
+        requests.post(
+            f"{TELEGRAM_API.format(token=bot_token)}/sendMessage",
+            json={"chat_id": user_id, "text": text, "parse_mode": "MarkdownV2"},
+            timeout=10,
+        )
+    except Exception:
+        pass
 
 UPBIT_API = "https://api.upbit.com/v1"
 
@@ -115,6 +166,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     result = execute(sys.argv[1], sys.argv[2], sys.argv[3])
+    notify_trade(result)
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
     if not result["success"]:
