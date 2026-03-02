@@ -35,8 +35,11 @@ macos_show_status() {
     echo "  plist: ${PLIST_PATH}"
     local interval
     interval=$(grep -A1 'StartInterval' "$PLIST_PATH" | grep integer | grep -o '[0-9]*')
-    local hours=$(( interval / 3600 ))
-    echo "  간격: ${hours}시간"
+    if (( interval < 3600 )); then
+      echo "  간격: $(( interval / 60 ))분"
+    else
+      echo "  간격: $(( interval / 3600 ))시간"
+    fi
   else
     echo -e "${YELLOW}[미등록]${NC} launchd 자동매매가 등록되어 있지 않습니다."
   fi
@@ -51,22 +54,30 @@ macos_install() {
 
   echo -e "${BOLD}자동 실행 간격을 선택하세요:${NC}"
   echo ""
-  echo "  1) 4시간"
-  echo "  2) 8시간 [권장]"
-  echo "  3) 12시간"
-  echo "  4) 24시간"
+  echo "  1) 1분   [테스트 전용]"
+  echo "  2) 1시간"
+  echo "  3) 4시간"
+  echo "  4) 8시간 [권장]"
+  echo "  5) 12시간"
+  echo "  6) 24시간"
   echo ""
-  echo -ne "${BOLD}선택 (1-4, 기본: 2): ${NC}"
+  echo -ne "${BOLD}선택 (1-6, 기본: 4): ${NC}"
   read -r CHOICE
-  CHOICE="${CHOICE:-2}"
+  CHOICE="${CHOICE:-4}"
 
   case "$CHOICE" in
-    1) INTERVAL=14400  ; DESC="4시간 간격" ;;
-    2) INTERVAL=28800  ; DESC="8시간 간격" ;;
-    3) INTERVAL=43200  ; DESC="12시간 간격" ;;
-    4) INTERVAL=86400  ; DESC="24시간 간격" ;;
+    1) INTERVAL=60     ; DESC="1분 간격 (테스트 전용)" ;;
+    2) INTERVAL=3600   ; DESC="1시간 간격" ;;
+    3) INTERVAL=14400  ; DESC="4시간 간격" ;;
+    4) INTERVAL=28800  ; DESC="8시간 간격" ;;
+    5) INTERVAL=43200  ; DESC="12시간 간격" ;;
+    6) INTERVAL=86400  ; DESC="24시간 간격" ;;
     *) echo -e "${RED}잘못된 선택입니다.${NC}"; return 1 ;;
   esac
+
+  if [[ "$CHOICE" == "1" ]]; then
+    echo -e "${RED}[경고] 1분 간격은 테스트 전용입니다. DRY_RUN=true 상태인지 반드시 확인하세요.${NC}"
+  fi
 
   mkdir -p "${HOME}/Library/LaunchAgents"
 
@@ -139,22 +150,30 @@ linux_install() {
 
   echo -e "${BOLD}자동 실행 간격을 선택하세요:${NC}"
   echo ""
-  echo "  1) 4시간  (0, 4, 8, 12, 16, 20시)"
-  echo "  2) 8시간  (0, 8, 16시) [권장]"
-  echo "  3) 12시간 (0, 12시)"
-  echo "  4) 24시간 (매일 자정)"
+  echo "  1) 1분    (매분) [테스트 전용]"
+  echo "  2) 1시간  (매시 정각)"
+  echo "  3) 4시간  (0, 4, 8, 12, 16, 20시)"
+  echo "  4) 8시간  (0, 8, 16시) [권장]"
+  echo "  5) 12시간 (0, 12시)"
+  echo "  6) 24시간 (매일 자정)"
   echo ""
-  echo -ne "${BOLD}선택 (1-4, 기본: 2): ${NC}"
+  echo -ne "${BOLD}선택 (1-6, 기본: 4): ${NC}"
   read -r CHOICE
-  CHOICE="${CHOICE:-2}"
+  CHOICE="${CHOICE:-4}"
 
   case "$CHOICE" in
-    1) SCHEDULE="0 0,4,8,12,16,20 * * *" ; DESC="4시간 간격" ;;
-    2) SCHEDULE="0 0,8,16 * * *"          ; DESC="8시간 간격" ;;
-    3) SCHEDULE="0 0,12 * * *"            ; DESC="12시간 간격" ;;
-    4) SCHEDULE="0 0 * * *"               ; DESC="24시간 (매일 자정)" ;;
+    1) SCHEDULE="* * * * *"               ; DESC="1분 간격 (테스트 전용)" ;;
+    2) SCHEDULE="0 * * * *"               ; DESC="1시간 간격" ;;
+    3) SCHEDULE="0 0,4,8,12,16,20 * * *" ; DESC="4시간 간격" ;;
+    4) SCHEDULE="0 0,8,16 * * *"          ; DESC="8시간 간격" ;;
+    5) SCHEDULE="0 0,12 * * *"            ; DESC="12시간 간격" ;;
+    6) SCHEDULE="0 0 * * *"               ; DESC="24시간 (매일 자정)" ;;
     *) echo -e "${RED}잘못된 선택입니다.${NC}"; return 1 ;;
   esac
+
+  if [[ "$CHOICE" == "1" ]]; then
+    echo -e "${RED}[경고] 1분 간격은 테스트 전용입니다. DRY_RUN=true 상태인지 반드시 확인하세요.${NC}"
+  fi
 
   CRON_LINE="${SCHEDULE} ${CRON_SCRIPT} ${CRON_TAG}"
   TMPFILE=$(mktemp)

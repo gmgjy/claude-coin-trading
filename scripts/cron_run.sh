@@ -61,7 +61,7 @@ echo "[$(date)] 프롬프트 생성 완료 ($(echo "$PROMPT" | wc -c) bytes)" >>
 
 # 2. claude -p 실행
 echo "[$(date)] claude -p 분석 시작..." >> "$LOG_FILE"
-RESPONSE=$(echo "$PROMPT" | claude -p --dangerously-skip-permissions --allowedTools "Bash(python3:*)" 2>>"$LOG_FILE") || {
+RESPONSE=$(echo "$PROMPT" | /opt/homebrew/bin/claude -p --dangerously-skip-permissions --allowedTools "Bash(python3:*)" 2>>"$LOG_FILE") || {
   notify_error "claude -p 실행 실패"
   exit 1
 }
