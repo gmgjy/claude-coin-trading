@@ -8,3 +8,7 @@ data/snapshots/
 logs/executions/
 logs/claude_responses/
 *.sqlite
+logs/*.log
+data/scalping_*_state.json
+data/scalping_eth_state.json
+

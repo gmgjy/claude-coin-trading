@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # ──────────────────────────────────────────────────────────
-# cron 자동매매 등록/해제 도우미
+# 자동매매 스케줄러 등록/해제 도우미
+#   - macOS: launchd (~/Library/LaunchAgents/)
+#   - Linux: crontab
 #
 # 사용법:
-#   bash scripts/setup_cron.sh install    # cron 등록
-#   bash scripts/setup_cron.sh remove     # cron 해제
+#   bash scripts/setup_cron.sh install    # 스케줄 등록
+#   bash scripts/setup_cron.sh remove     # 스케줄 해제
 #   bash scripts/setup_cron.sh status     # 등록 상태 확인
 # ──────────────────────────────────────────────────────────
 
@@ -12,7 +14,6 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CRON_SCRIPT="${PROJECT_DIR}/scripts/cron_run.sh"
-CRON_TAG="# claude-coin-trading"
 
 # 색상
 GREEN='\033[0;32m'
@@ -21,7 +22,105 @@ RED='\033[0;31m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-show_status() {
+IS_MACOS=false
+[[ "$(uname)" == "Darwin" ]] && IS_MACOS=true
+
+# ── macOS launchd ──────────────────────────────────────────
+PLIST_LABEL="com.claude-coin-trading"
+PLIST_PATH="${HOME}/Library/LaunchAgents/${PLIST_LABEL}.plist"
+
+macos_show_status() {
+  if [[ -f "$PLIST_PATH" ]]; then
+    echo -e "${GREEN}[활성]${NC} launchd 자동매매가 등록되어 있습니다."
+    echo "  plist: ${PLIST_PATH}"
+    local interval
+    interval=$(grep -A1 'StartInterval' "$PLIST_PATH" | grep integer | grep -o '[0-9]*')
+    local hours=$(( interval / 3600 ))
+    echo "  간격: ${hours}시간"
+  else
+    echo -e "${YELLOW}[미등록]${NC} launchd 자동매매가 등록되어 있지 않습니다."
+  fi
+}
+
+macos_install() {
+  if [[ -f "$PLIST_PATH" ]]; then
+    echo -e "${YELLOW}이미 등록되어 있습니다. 먼저 remove 후 다시 install 하세요.${NC}"
+    macos_show_status
+    return 1
+  fi
+
+  echo -e "${BOLD}자동 실행 간격을 선택하세요:${NC}"
+  echo ""
+  echo "  1) 4시간"
+  echo "  2) 8시간 [권장]"
+  echo "  3) 12시간"
+  echo "  4) 24시간"
+  echo ""
+  echo -ne "${BOLD}선택 (1-4, 기본: 2): ${NC}"
+  read -r CHOICE
+  CHOICE="${CHOICE:-2}"
+
+  case "$CHOICE" in
+    1) INTERVAL=14400  ; DESC="4시간 간격" ;;
+    2) INTERVAL=28800  ; DESC="8시간 간격" ;;
+    3) INTERVAL=43200  ; DESC="12시간 간격" ;;
+    4) INTERVAL=86400  ; DESC="24시간 간격" ;;
+    *) echo -e "${RED}잘못된 선택입니다.${NC}"; return 1 ;;
+  esac
+
+  mkdir -p "${HOME}/Library/LaunchAgents"
+
+  cat > "$PLIST_PATH" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${PLIST_LABEL}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>${CRON_SCRIPT}</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>${INTERVAL}</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>${PROJECT_DIR}/logs/launchd_stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>${PROJECT_DIR}/logs/launchd_stderr.log</string>
+</dict>
+</plist>
+EOF
+
+  mkdir -p "${PROJECT_DIR}/logs"
+  launchctl load "$PLIST_PATH"
+
+  echo ""
+  echo -e "${GREEN}launchd 등록 완료!${NC}"
+  echo -e "  간격: ${BOLD}${DESC}${NC}"
+  echo -e "  스크립트: ${CRON_SCRIPT}"
+  echo -e "  plist: ${PLIST_PATH}"
+  echo ""
+  echo -e "${YELLOW}주의: DRY_RUN=true 상태에서 충분히 테스트한 후 실전 전환하세요.${NC}"
+}
+
+macos_remove() {
+  if [[ ! -f "$PLIST_PATH" ]]; then
+    echo -e "${YELLOW}등록된 launchd 작업이 없습니다.${NC}"
+    return 0
+  fi
+
+  launchctl unload "$PLIST_PATH" 2>/dev/null || true
+  rm -f "$PLIST_PATH"
+  echo -e "${GREEN}launchd 자동매매가 해제되었습니다.${NC}"
+}
+
+# ── Linux crontab ──────────────────────────────────────────
+CRON_TAG="# claude-coin-trading"
+
+linux_show_status() {
   if crontab -l 2>/dev/null | grep -q "claude-coin-trading"; then
     echo -e "${GREEN}[활성]${NC} cron 자동매매가 등록되어 있습니다."
     echo ""
@@ -31,21 +130,19 @@ show_status() {
   fi
 }
 
-install_cron() {
-  # 이미 등록되어 있는지 확인
+linux_install() {
   if crontab -l 2>/dev/null | grep -q "claude-coin-trading"; then
     echo -e "${YELLOW}이미 등록되어 있습니다. 먼저 remove 후 다시 install 하세요.${NC}"
-    show_status
+    linux_show_status
     return 1
   fi
 
-  # 실행 간격 선택
   echo -e "${BOLD}자동 실행 간격을 선택하세요:${NC}"
   echo ""
   echo "  1) 4시간  (0, 4, 8, 12, 16, 20시)"
   echo "  2) 8시간  (0, 8, 16시) [권장]"
   echo "  3) 12시간 (0, 12시)"
-  echo "  4) 24시간 (매일 9시)"
+  echo "  4) 24시간 (매일 자정)"
   echo ""
   echo -ne "${BOLD}선택 (1-4, 기본: 2): ${NC}"
   read -r CHOICE
@@ -59,9 +156,11 @@ install_cron() {
     *) echo -e "${RED}잘못된 선택입니다.${NC}"; return 1 ;;
   esac
 
-  # cron 등록
   CRON_LINE="${SCHEDULE} ${CRON_SCRIPT} ${CRON_TAG}"
-  (crontab -l 2>/dev/null; echo "$CRON_LINE") | crontab -
+  TMPFILE=$(mktemp)
+  { crontab -l 2>/dev/null || true; echo "$CRON_LINE"; } > "$TMPFILE"
+  crontab "$TMPFILE"
+  rm -f "$TMPFILE"
 
   echo ""
   echo -e "${GREEN}cron 등록 완료!${NC}"
@@ -71,23 +170,34 @@ install_cron() {
   echo -e "${YELLOW}주의: DRY_RUN=true 상태에서 충분히 테스트한 후 실전 전환하세요.${NC}"
 }
 
-remove_cron() {
+linux_remove() {
   if ! crontab -l 2>/dev/null | grep -q "claude-coin-trading"; then
     echo -e "${YELLOW}등록된 cron이 없습니다.${NC}"
     return 0
   fi
 
-  crontab -l 2>/dev/null | grep -v "claude-coin-trading" | crontab -
+  TMPFILE=$(mktemp)
+  { crontab -l 2>/dev/null || true; } | grep -v "claude-coin-trading" > "$TMPFILE"
+  crontab "$TMPFILE"
+  rm -f "$TMPFILE"
   echo -e "${GREEN}cron 자동매매가 해제되었습니다.${NC}"
 }
 
-# CLI
-case "${1:-status}" in
-  install) install_cron ;;
-  remove)  remove_cron ;;
-  status)  show_status ;;
-  *)
-    echo "사용법: bash scripts/setup_cron.sh [install|remove|status]"
-    exit 1
-    ;;
-esac
+# ── 진입점 ────────────────────────────────────────────────
+CMD="${1:-status}"
+
+if $IS_MACOS; then
+  case "$CMD" in
+    install) macos_install ;;
+    remove)  macos_remove ;;
+    status)  macos_show_status ;;
+    *) echo "사용법: bash scripts/setup_cron.sh [install|remove|status]"; exit 1 ;;
+  esac
+else
+  case "$CMD" in
+    install) linux_install ;;
+    remove)  linux_remove ;;
+    status)  linux_show_status ;;
+    *) echo "사용법: bash scripts/setup_cron.sh [install|remove|status]"; exit 1 ;;
+  esac
+fi
